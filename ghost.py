@@ -223,41 +223,30 @@ def get_package_size(pkg, pkg_metadata):
 
 def parse_zsh_history(history_path):
     """Parse Zsh history file into (timestamp, command) tuples."""
-    history_entries = []
-    if not os.path.exists(history_path):
-        return history_entries
-        
+    entries = []
     pattern = re.compile(r'^:\s*(\d+):\d+;(.*)$')
-    
     try:
-        with open(history_path, 'r', encoding='utf-8', errors='replace') as f:
-            lines = f.readlines()
-            
-        current_timestamp = None
-        current_cmd = []
-        
-        for line in lines:
-            line = line.rstrip('\r\n')
-            match = pattern.match(line)
-            if match:
-                if current_timestamp is not None:
-                    history_entries.append((current_timestamp, "\n".join(current_cmd)))
-                current_timestamp = int(match.group(1))
-                current_cmd = [match.group(2)]
-            else:
-                if current_timestamp is not None:
-                    current_cmd.append(line)
-                else:
-                    # Handle raw history formats without timestamps
-                    history_entries.append((None, line))
-                    
-        if current_timestamp is not None:
-            history_entries.append((current_timestamp, "\n".join(current_cmd)))
-            
-    except Exception:
-        pass
-        
-    return history_entries
+        with open(history_path, encoding='utf-8', errors='replace') as history:
+            parts = []
+            timestamp = None
+            for line in history:
+                line = line.rstrip('\r\n')
+                if not parts:
+                    match = pattern.match(line)
+                    timestamp = int(match[1]) if match else None
+                    if match:
+                        line = match[2]
+                parts.append(line)
+                if line.endswith('\\'):
+                    continue
+                if any(parts):
+                    entries.append((timestamp, '\n'.join(parts)))
+                parts = []
+            if parts:
+                entries.append((timestamp, '\n'.join(parts)))
+    except OSError:
+        return []
+    return entries
 
 def format_size(bytes_size):
     """Format bytes into readable MB or GB strings."""
@@ -275,17 +264,14 @@ def format_size(bytes_size):
 def analyze_ghosts(packages, metadata, history_path, threshold_days=90):
     """Correlate shell history and install times to find ghost packages."""
     history_entries = parse_zsh_history(history_path)
-    # Reverse so we search newest to oldest
-    history_entries.reverse()
-
-    # Track last active timestamp. Fallback is the package installation time.
-    last_active = {}
-    for pkg in packages:
-        val = metadata.get(pkg, {}).get('install_time')
-        last_active[pkg] = val if val is not None else 0
-
-    # File modification time for fallback when extended history is missing
-    history_mtime = int(os.path.getmtime(history_path)) if os.path.exists(history_path) else int(time.time())
+    try:
+        history_mtime = int(os.path.getmtime(history_path))
+    except OSError:
+        history_mtime = 0
+    # Shared shells may append older commands after newer ones.
+    history_entries.sort(key=lambda entry: entry[0] or history_mtime, reverse=True)
+    last_active = {pkg: metadata.get(pkg, {}).get('install_time') or 0 for pkg in packages}
+    sources = {pkg: 'install_time' for pkg in packages}
 
     # Precompile search patterns and cache executables for efficiency
     pkg_chars = r"a-zA-Z0-9\-_\+\.@"
@@ -311,25 +297,32 @@ def analyze_ghosts(packages, metadata, history_path, threshold_days=90):
                     # If extended history timestamp is missing, use history file mtime
                     ts = entry_timestamp if entry_timestamp is not None else history_mtime
                     # Only update if the found time is newer than what we currently have
-                    last_active[pkg] = max(last_active[pkg], ts)
+                    if ts >= last_active[pkg]:
+                        last_active[pkg] = ts
+                        sources[pkg] = 'command_time' if entry_timestamp else 'history_mtime'
                     found_in_entry.append(pkg)
                     
         # Remove found packages from active search set to speed up lookup
         for pkg in found_in_entry:
             remaining_packages.remove(pkg)
 
-    # Check for warning condition: Zsh history exists, but has no timestamps
-    has_history_timestamps = True
-    if history_entries:
-        has_timestamps = any(ts is not None for ts, _ in history_entries)
-        if not has_timestamps:
-            has_history_timestamps = False
+    dated_entries = sum(bool(ts) for ts, _ in history_entries)
+    if not history_entries:
+        coverage = 'unavailable'
+    elif not dated_entries:
+        coverage = 'undated'
+    elif dated_entries < len(history_entries):
+        coverage = 'partial'
+    else:
+        coverage = 'dated'
 
     current_time = time.time()
     ghosts = []
 
     for pkg in packages:
         ts = last_active[pkg]
+        if ts <= 0:
+            continue
         days_idle = int((current_time - ts) / SECONDS_IN_A_DAY)
         # Cap days_idle at 0 to handle clock skew/timezone drift
         days_idle = max(0, days_idle)
@@ -340,12 +333,13 @@ def analyze_ghosts(packages, metadata, history_path, threshold_days=90):
             ghosts.append({
                 'name': pkg,
                 'days_idle': days_idle,
+                'activity_source': sources[pkg],
                 'size': pkg_size
             })
 
     # Sort ghosts by size descending for highest impact removal representation
     ghosts.sort(key=lambda g: g['size'], reverse=True)
-    return ghosts, has_history_timestamps
+    return ghosts, coverage
 
 class Color:
     # Check if stdout is a tty to decide if we should use colors
@@ -473,18 +467,19 @@ def main():
         sys.exit(0)
         
     metadata = get_packages_metadata(packages)
-    ghosts, has_history_timestamps = analyze_ghosts(packages, metadata, history_file, idle_threshold_days)
+    ghosts, coverage = analyze_ghosts(packages, metadata, history_file, idle_threshold_days)
     
-    # Handle warning prompt for extended history
-    if not has_history_timestamps and not json_mode:
+    if coverage == 'unavailable':
+        print("No readable commands in ~/.zsh_history. Idle estimates use installation dates.", file=sys.stderr)
+    elif coverage in ('partial', 'undated'):
+        print("Some or all commands lack timestamps. Their dates are estimated from the history file.", file=sys.stderr)
+
+    if coverage == 'undated' and not json_mode:
         current_time = int(time.time())
         mute_until = config.get('extended_history_mute_until', 0)
         
         # Only prompt if not configured yet AND mute duration has expired
         if not config.get('extended_history_configured') and current_time >= mute_until:
-            print(f"{Color.WARN}Warning: Zsh history does not contain timestamps (EXTENDED_HISTORY is off).{Color.RESET}", file=sys.stderr)
-            print("Ghost detection falls back to package installation times for unused commands.\n", file=sys.stderr)
-            
             # Check if stdin is a tty to ask the user
             if sys.stdin.isatty() and sys.stdout.isatty():
                 try:
@@ -506,11 +501,6 @@ def main():
                         print(f"\nExtended history prompt muted for 7 days (until {mute_date}).\n")
                 except (KeyboardInterrupt, EOFError):
                     print()
-        else:
-            # If muted or configured, just log the warning without prompting
-            print(f"{Color.WARN}Warning: Zsh history does not contain timestamps (EXTENDED_HISTORY is off).{Color.RESET}", file=sys.stderr)
-            print("Ghost detection falls back to package installation times for unused commands.\n", file=sys.stderr)
-    
     if json_mode:
         json_output = []
         for g in ghosts:
@@ -518,7 +508,8 @@ def main():
                 'name': g['name'],
                 'days_idle': g['days_idle'],
                 'size': g['size'],
-                'formatted_size': format_size(g['size'])
+                'formatted_size': format_size(g['size']),
+                'activity_source': g['activity_source']
             })
         print(json.dumps(json_output, indent=2))
         sys.exit(0)
@@ -528,15 +519,16 @@ def main():
         sys.exit(0)
 
     # Render Table
-    print(f"{Color.HEADER}{'Formula':<14}{'Size':<10}{'Last Active':<15}{'Status':<12}{Color.RESET}")
+    print(f"{Color.HEADER}{'Formula':<14}{'Size':<10}{'Last Active':<15}{'Status':<12}Date source{Color.RESET}")
     print(f"{Color.SEPARATOR}{'─' * 58}{Color.RESET}")
     
+    source_labels = {'install_time': 'installation', 'history_mtime': 'history file', 'command_time': 'command'}
     total_size = 0
     for g in ghosts:
         total_size += g['size']
         size_str = format_size(g['size'])
         last_active_str = f"{g['days_idle']} days ago"
-        print(f"{Color.ROW_NAME}{g['name']:<14}{Color.RESET}{size_str:<10}{Color.ROW_IDLE}{last_active_str:<15}{Color.ROW_IDLE}{'Ghostly 👻':<12}{Color.RESET}")
+        print(f"{Color.ROW_NAME}{g['name']:<14}{Color.RESET}{size_str:<10}{Color.ROW_IDLE}{last_active_str:<15}{Color.ROW_IDLE}{'Ghostly 👻':<12}{Color.RESET}{source_labels[g['activity_source']]}")
         
     print(f"{Color.SEPARATOR}{'─' * 58}{Color.RESET}")
     print(f"\nTotal potential space recovered: {Color.SPACE}{format_size(total_size)}{Color.RESET}")

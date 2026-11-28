@@ -71,10 +71,10 @@ You will be presented with the list of packages to remove and prompted for confi
 `Brew-Ghost` follows a multi-phase behavioral analysis:
 
 1. **Inventory Gathering**: Runs `brew leaves` to identify all top-level user-installed packages (ignoring dependent library packages).
-2. **Behavioral Shell Analysis**: Scans `~/.zsh_history` from newest to oldest to track the most recent execution timestamp of each package name.
+2. **Behavioral Shell Analysis**: Scans `~/.zsh_history` using command timestamps to find the most recent matching entry, including histories merged from several sessions.
 3. **Safety Fallbacks**:
    - If a package is never found in your history, its "last active" date falls back to its **original installation date**. This prevents newly installed packages from being flagged as ghosts.
-   - If Zsh history lacks timestamps (e.g., if `EXTENDED_HISTORY` is disabled), commands in history default to the history file's modification time (essentially "today") to protect you from accidental uninstalls.
+   - For commands without timestamps, the scan uses the history file’s modification time. Missing or unreadable history leaves only installation dates. Packages with no usable date are excluded.
 4. **Metadata Resolution**: Queries `brew info --json=v2` (with direct Cellar directory size calculations as a fallback) to retrieve exact disk footprints.
 5. **ASCII Reporting**: Outputs a beautifully formatted table detailing name, size, and days idle.
 
@@ -92,7 +92,7 @@ setopt EXTENDED_HISTORY
 ```
 
 > [!NOTE]
-> If `EXTENDED_HISTORY` is off, `Brew-Ghost` will warn you and fall back to treating any package name found in your history as active "today" to prevent false uninstallation flags.
+> The table shows which date supports each estimate. JSON includes an `activity_source` of `command_time`, `history_mtime` or `install_time`. Warnings about missing or incomplete history go to standard error, including during JSON scans.
 
 ---
 
