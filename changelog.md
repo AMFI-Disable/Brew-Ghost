@@ -12,7 +12,7 @@ All notable changes, features, and release history for Brew-Ghost are documented
 
 - The CLI now accepts the JSON flag on either side of the days threshold, validates trailing options before saving, and reports failed settings writes.
 
-- Updated CLI command examples in `website/src/data/site.ts` from `ghost scan` and `brew-ghost scan` to `brew-ghost` and `brew-ghost --dry-run`.
+- The website now documents the default scan command, the Zsh history source and the whole-list removal confirmation.
 
 ### Changed
 

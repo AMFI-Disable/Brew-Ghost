@@ -3,7 +3,7 @@ export const siteConfig = {
   "repoUrl": "https://github.com/AMFI-Disable/Brew-Ghost",
   "category": "CLI & Developer Tool",
   "accent": "#FBC02D",
-  "tagline": "Behavioral Homebrew cleanup CLI that analyzes Bash/Zsh shell history to safely identify and purge packages idle for over 90 days.",
+  "tagline": "Review Homebrew formulae that may be idle using local Zsh history and installation dates. The default threshold is 90 days.",
   "primaryCta": {
     "label": "Install via Homebrew",
     "href": "#quick-start"
@@ -16,7 +16,7 @@ export const siteConfig = {
   "features": [
     {
       "title": "90-Day Behavioral Audit",
-      "desc": "Cross-references installed Homebrew formulae against your actual Bash/Zsh command history timestamps."
+      "desc": "Compares installed Homebrew formulae with commands recorded in ~/.zsh_history."
     },
     {
       "title": "Read-Only Scan by Default",
@@ -24,7 +24,7 @@ export const siteConfig = {
     },
     {
       "title": "Dependency-Aware Exorcise",
-      "desc": "Protects active dependencies and lets you confirm or exclude packages before purging."
+      "desc": "Lists Homebrew leaves and asks for confirmation before uninstalling the displayed candidates."
     },
     {
       "title": "Zero External Dependencies",
@@ -34,11 +34,11 @@ export const siteConfig = {
   "steps": [
     {
       "title": "Parse Shell History",
-      "desc": "Reads extended Bash/Zsh history timestamps to build a per-binary last-used map."
+      "desc": "Reads dated Zsh commands and matches them to formula names and their executables."
     },
     {
       "title": "Map Homebrew Cellar",
-      "desc": "Matches installed formulae and their executables against observed usage over the past 90 days."
+      "desc": "Uses installation dates when there is no matching command in the available history."
     },
     {
       "title": "Safe Interactive Purge",
@@ -52,12 +52,12 @@ export const siteConfig = {
     },
     {
       "label": "Run Read-Only Scan",
-      "cmd": "brew-ghost --dry-run"
+      "cmd": "brew-ghost"
     }
   ],
   "requirements": [
     "macOS or Linux with Homebrew",
-    "Bash or Zsh extended history enabled",
+    "Zsh extended history for dated command matches",
     "Python 3.10+"
   ],
   "hubName": "AMFI Terminal",
@@ -66,17 +66,17 @@ export const siteConfig = {
     {
       "tab": "90-Day Audit",
       "title": "Shell History Correlation",
-      "body": "Cross-references installed Homebrew formulae against extended Bash/Zsh history timestamps."
+      "body": "Checks Zsh history for formula names and the commands they install."
     },
     {
       "tab": "Read-Only Scan",
       "title": "Safe Default Mode",
-      "body": "Running brew-ghost --dry-run reports idle packages and disk savings without uninstalling anything."
+      "body": "Running brew-ghost reports idle packages and disk savings without uninstalling anything."
     },
     {
       "tab": "Guided Exorcise",
       "title": "Dependency-Aware Purge",
-      "body": "Protects active dependencies and lets you confirm or exclude packages before removal."
+      "body": "Review the candidate list, then confirm the whole list or cancel."
     }
   ]
 } as const;
