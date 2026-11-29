@@ -92,7 +92,7 @@ setopt EXTENDED_HISTORY
 ```
 
 > [!NOTE]
-> The table shows which date supports each estimate. JSON includes an `activity_source` of `command_time`, `history_mtime` or `install_time`. Warnings about missing or incomplete history go to standard error, including during JSON scans.
+> The Homebrew formula currently installs v1.1.1. To use the updated history handling described above, run `python3 ghost.py` from a checkout of `main`. That version shows which date supports each estimate in the table. JSON includes an `activity_source` of `command_time`, `history_mtime` or `install_time`. Warnings about missing or incomplete history go to standard error, including during JSON scans.
 
 ---
 
