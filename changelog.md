@@ -8,7 +8,7 @@ All notable changes, features, and release history for Brew-Ghost are documented
 
 ### Fixed
 
-- Scans distinguish command, history-file and installation dates, retain the latest evidence across merged shell sessions, and exclude packages whose idle time cannot be estimated.
+- Scans distinguish command, history-file and installation dates, retain the latest evidence across merged shell sessions, and exclude packages whose idle time cannot be estimated. Zsh entries with a zero timestamp use the history file date.
 
 - The CLI now accepts the JSON flag on either side of the days threshold, validates trailing options before saving, and reports failed settings writes.
 

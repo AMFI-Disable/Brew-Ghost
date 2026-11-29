@@ -50,6 +50,11 @@ class TestHistoryEvidence(unittest.TestCase):
         self.assertEqual([(g['name'], g['activity_source']) for g in ghosts],
                          [('unknown', 'command_time')])
 
+    def test_zero_timestamp_uses_history_file_date(self):
+        self.history.write_text(': 0:0;dated --version\n')
+        os.utime(self.history, (self.now, self.now))
+        self.assertEqual(self.scan(), ([], 'undated'))
+
     def test_merged_history_uses_latest_timestamp(self):
         self.history.write_text(f': {self.now}:0;dated\n: {self.old}:0;dated\n')
         self.assertEqual(self.scan(), ([], 'dated'))

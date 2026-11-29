@@ -233,7 +233,7 @@ def parse_zsh_history(history_path):
                 line = line.rstrip('\r\n')
                 if not parts:
                     match = pattern.match(line)
-                    timestamp = int(match[1]) if match else None
+                    timestamp = (int(match[1]) or None) if match else None
                     if match:
                         line = match[2]
                 parts.append(line)
